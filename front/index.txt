@@ -1,0 +1,302 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NIDS Dashboard</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: Arial, sans-serif; 
+            background: #0f172a; 
+            color: white; 
+            padding: 20px;
+        }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .header { 
+            background: #1e40af; 
+            padding: 20px; 
+            border-radius: 10px; 
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .controls { 
+            background: #1e293b; 
+            padding: 20px; 
+            border-radius: 10px;
+            margin-bottom: 20px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .btn { 
+            padding: 10px 20px; 
+            border: none; 
+            border-radius: 5px; 
+            cursor: pointer;
+            font-weight: bold;
+        }
+        .btn-start { background: #10b981; color: white; }
+        .btn-stop { background: #ef4444; color: white; }
+        .btn-analyze { background: #3b82f6; color: white; }
+        .btn-train { background: #f59e0b; color: white; }
+        .stats { 
+            display: grid; 
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); 
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .stat-card { 
+            background: #1e293b; 
+            padding: 20px; 
+            border-radius: 10px;
+            text-align: center;
+        }
+        .stat-number { font-size: 2rem; font-weight: bold; }
+        .malicious { color: #ef4444; }
+        .normal { color: #10b981; }
+        .content { 
+            display: grid; 
+            grid-template-columns: 1fr 1fr; 
+            gap: 20px;
+        }
+        .section { 
+            background: #1e293b; 
+            padding: 20px; 
+            border-radius: 10px;
+        }
+        .alert-item, .activity-item {
+            background: rgba(239, 68, 68, 0.1);
+            border-left: 4px solid #ef4444;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 5px;
+        }
+        .activity-item.normal {
+            background: rgba(16, 185, 129, 0.1);
+            border-left-color: #10b981;
+        }
+        .status-active { color: #10b981; }
+        .status-inactive { color: #ef4444; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🛡️ Network Intrusion Detection System</h1>
+            <div>Status: <span id="status" class="status-inactive">INACTIVE</span></div>
+        </div>
+
+        <div class="controls">
+            <input type="text" id="interfaceInput" placeholder="Interface (eth0)" value="eth0">
+            <button class="btn btn-start" onclick="startSniffing()">Start Monitoring</button>
+            <button class="btn btn-stop" onclick="stopSniffing()">Stop Monitoring</button>
+            <button class="btn btn-analyze" onclick="analyzePackets()">Analyze Packets</button>
+            <button class="btn btn-train" onclick="trainModel()">Train Model</button>
+        </div>
+
+        <div class="stats">
+            <div class="stat-card">
+                <h3>Total Packets</h3>
+                <div id="totalPackets" class="stat-number">0</div>
+            </div>
+            <div class="stat-card">
+                <h3>Malicious</h3>
+                <div id="maliciousPackets" class="stat-number malicious">0</div>
+            </div>
+            <div class="stat-card">
+                <h3>Normal</h3>
+                <div id="normalPackets" class="stat-number normal">0</div>
+            </div>
+            <div class="stat-card">
+                <h3>Threat Level</h3>
+                <div id="threatLevel" class="stat-number normal">LOW</div>
+            </div>
+        </div>
+
+        <div class="content">
+            <div class="section">
+                <h2>🚨 Security Alerts</h2>
+                <div id="alertsContainer">
+                    <div class="alert-item">No alerts detected</div>
+                </div>
+            </div>
+            <div class="section">
+                <h2>📊 Network Activity</h2>
+                <div id="activityContainer">
+                    <div class="activity-item">No activity to display</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:5000/api';
+        let updateInterval;
+
+        // Load initial data
+        document.addEventListener('DOMContentLoaded', function() {
+            loadStatistics();
+            loadAlerts();
+        });
+
+        async function startSniffing() {
+            const interface = document.getElementById('interfaceInput').value || 'eth0';
+            
+            try {
+                const response = await fetch(API_BASE + '/start-sniffing', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ interface })
+                });
+                
+                const data = await response.json();
+                if (data.status === 'success') {
+                    document.getElementById('status').textContent = 'ACTIVE';
+                    document.getElementById('status').className = 'status-active';
+                    alert('Monitoring started!');
+                    
+                    // Start auto-update
+                    startAutoUpdate();
+                }
+            } catch (error) {
+                alert('Error starting monitoring: ' + error);
+            }
+        }
+
+        async function stopSniffing() {
+            try {
+                const response = await fetch(API_BASE + '/stop-sniffing', {
+                    method: 'POST'
+                });
+                
+                const data = await response.json();
+                if (data.status === 'success') {
+                    document.getElementById('status').textContent = 'INACTIVE';
+                    document.getElementById('status').className = 'status-inactive';
+                    stopAutoUpdate();
+                    alert('Monitoring stopped!');
+                }
+            } catch (error) {
+                console.error('Error:', error);
+            }
+        }
+
+        async function analyzePackets() {
+            try {
+                const response = await fetch(API_BASE + '/analyze-packets');
+                const data = await response.json();
+                
+                if (data.status === 'success') {
+                    updateDisplay(data);
+                }
+            } catch (error) {
+                console.error('Error:', error);
+            }
+        }
+
+        async function trainModel() {
+            try {
+                const response = await fetch(API_BASE + '/train-model', {
+                    method: 'POST'
+                });
+                
+                const data = await response.json();
+                alert(data.message);
+            } catch (error) {
+                alert('Error training model: ' + error);
+            }
+        }
+
+        async function loadStatistics() {
+            try {
+                const response = await fetch(API_BASE + '/statistics');
+                const data = await response.json();
+                
+                if (data.status === 'success') {
+                    updateStatistics(data.statistics);
+                }
+            } catch (error) {
+                console.error('Error:', error);
+            }
+        }
+
+        async function loadAlerts() {
+            try {
+                const response = await fetch(API_BASE + '/alerts');
+                const data = await response.json();
+                
+                if (data.status === 'success') {
+                    updateAlerts(data.alerts || []);
+                }
+            } catch (error) {
+                console.error('Error:', error);
+            }
+        }
+
+        function updateDisplay(data) {
+            updateStatistics(data.statistics);
+            updateAlerts(data.recent_alerts || []);
+            updateActivity(data.predictions || []);
+        }
+
+        function updateStatistics(stats) {
+            document.getElementById('totalPackets').textContent = stats.total_packets || 0;
+            document.getElementById('maliciousPackets').textContent = stats.malicious_packets || 0;
+            document.getElementById('normalPackets').textContent = stats.normal_packets || 0;
+            
+            const malicious = stats.malicious_packets || 0;
+            const threatLevel = document.getElementById('threatLevel');
+            if (malicious > 10) {
+                threatLevel.textContent = 'HIGH';
+                threatLevel.className = 'stat-number malicious';
+            } else if (malicious > 5) {
+                threatLevel.textContent = 'MEDIUM';
+                threatLevel.className = 'stat-number';
+                threatLevel.style.color = '#f59e0b';
+            } else {
+                threatLevel.textContent = 'LOW';
+                threatLevel.className = 'stat-number normal';
+            }
+        }
+
+        function updateAlerts(alerts) {
+            const container = document.getElementById('alertsContainer');
+            
+            if (alerts.length === 0) {
+                container.innerHTML = '<div class="alert-item">No security alerts detected</div>';
+                return;
+            }
+            
+            container.innerHTML = alerts.map(alert => 
+                `<div class="alert-item"><strong>${alert.severity.toUpperCase()} Alert:</strong> ${alert.message}<br><small>Source: ${alert.src_ip} → Destination: ${alert.dst_ip}</small><br><small>Confidence: ${(alert.confidence * 100).toFixed(1)}%</small></div>`
+            ).join('');
+        }
+
+        function updateActivity(predictions) {
+            const container = document.getElementById('activityContainer');
+            
+            if (predictions.length === 0) {
+                container.innerHTML = '<div class="activity-item">No network activity to display</div>';
+                return;
+            }
+            
+            container.innerHTML = predictions.map(pred => 
+                `<div class="activity-item ${pred.is_malicious ? '' : 'normal'}"><strong>${pred.is_malicious ? '🚨 MALICIOUS' : '✅ NORMAL'}:</strong> ${pred.prediction} (${(pred.confidence * 100).toFixed(1)}% confidence)<br><small>Protocol: ${pred.features?.protocol || 'N/A'}, Length: ${pred.features?.packet_length || 'N/A'}</small></div>`
+            ).join('');
+        }
+
+        function startAutoUpdate() {
+            updateInterval = setInterval(() => {
+                analyzePackets();
+            }, 3000);
+        }
+
+        function stopAutoUpdate() {
+            if (updateInterval) {
+                clearInterval(updateInterval);
+            }
+        }
+    </script>
+</body>
+</html>
